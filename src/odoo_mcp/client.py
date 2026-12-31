@@ -1,8 +1,21 @@
 import os
+import re
 from itertools import count
 from typing import Any
 
 import httpx
+
+
+# Names end up in the URL path, so anything beyond these characters could change
+# which endpoint is called. Odoo itself allows nothing else in a model name
+# (odoo.orm.utils.regex_object_name).
+_MODEL_NAME = re.compile(r"[a-z0-9_.]+")
+_METHOD_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _check_model(model: str) -> None:
+    if not _MODEL_NAME.fullmatch(model) or set(model) == {"."}:
+        raise ValueError(f"Invalid Odoo model name: {model!r}")
 
 
 class OdooAPIError(Exception):
@@ -129,6 +142,9 @@ class OdooClient:
         Dispatches to the JSON-2 or JSON-RPC transport depending on the
         authentication mode.
         """
+        _check_model(model)
+        if not _METHOD_NAME.fullmatch(method):
+            raise ValueError(f"Invalid Odoo method name: {method!r}")
         if self._use_bearer:
             return await self._execute_json2(
                 model, method, ids, context, **kwargs
@@ -342,6 +358,7 @@ class OdooClient:
 
     async def get_doc(self, model: str) -> dict:
         """Fetch full field and method documentation for a single model."""
+        _check_model(model)
         return await self._request(f"{self._doc_prefix}/{model}.json")
 
 

@@ -1,6 +1,6 @@
 [project]
 name = "bemade-odoo-mcp"
-version = "0.1.0a4"
+version = "0.2.0a1"
 description = "MCP server for Odoo 19.0 via the JSON-2 API"
 license = "LGPL-3.0-only"
 authors = [
@@ -13,7 +13,10 @@ classifiers = [
 requires-python = ">=3.12"
 dependencies = [
     "httpx>=0.28.1",
-    "mcp[cli]>=1.26.0",
+    # 2.x removed mcp.server.fastmcp, which server.py is built on.
+    "mcp[cli]>=1.30.0,<2",
+    "pyjwt[crypto]>=2.15",
+    "uvicorn>=0.31.1",
 ]
 
 [project.urls]
@@ -39,3 +42,4 @@ dev = [
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

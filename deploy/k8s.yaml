@@ -1,0 +1,105 @@
+# Replace every example.com host, the image, the namespace and the ingress class.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: odoo-mcp
+data:
+  ODOO_URL: https://odoo.example.com
+  # ODOO_DB: bemade   # only if several databases answer on that host
+  ODOO_INSTANCE_LABEL: odoo
+  # The exact URL typed into Claude, and the audience in the Keycloak client.
+  ODOO_MCP_PUBLIC_URL: https://odoo-mcp.example.com/mcp
+  # Exactly the `issuer` in the realm's /.well-known/openid-configuration.
+  ODOO_MCP_ISSUER: https://sso.example.com/realms/bemade
+  ODOO_MCP_CLIENT_ID: claude-odoo
+  ODOO_MCP_ALLOW_WRITES: "false"
+---
+# One entry per person: their Keycloak user ID, and their own Odoo API key.
+# Create it through your usual secret tooling. Never commit a real key.
+#
+# apiVersion: v1
+# kind: Secret
+# metadata:
+#   name: odoo-mcp-keys
+# stringData:
+#   <keycloak-user-id>: <odoo-api-key>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: odoo-mcp
+  labels: {app: odoo-mcp}
+spec:
+  replicas: 1   # stateless, so more is safe
+  selector:
+    matchLabels: {app: odoo-mcp}
+  template:
+    metadata:
+      labels: {app: odoo-mcp}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: odoo-mcp
+          image: registry.example.com/odoo-mcp:0.2.0a1
+          envFrom:
+            - configMapRef: {name: odoo-mcp}
+          ports:
+            - {name: http, containerPort: 8000}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            # A whole-directory mount (no subPath), so key changes reach the pod
+            # without a restart.
+            - {name: keys, mountPath: /etc/odoo-mcp/keys, readOnly: true}
+      volumes:
+        - name: keys
+          secret:
+            secretName: odoo-mcp-keys
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: odoo-mcp
+spec:
+  selector: {app: odoo-mcp}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: odoo-mcp
+  # Add your cert-manager annotation here. Put no login middleware
+  # (forward-auth, keycloakopenid) in front: the server checks tokens itself.
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [odoo-mcp.example.com]
+      secretName: odoo-mcp-tls
+  rules:
+    - host: odoo-mcp.example.com
+      http:
+        paths:
+          - path: /mcp
+            pathType: Exact
+            backend:
+              service: {name: odoo-mcp, port: {name: http}}
+          - path: /.well-known/oauth-protected-resource/mcp
+            pathType: Exact
+            backend:
+              service: {name: odoo-mcp, port: {name: http}}

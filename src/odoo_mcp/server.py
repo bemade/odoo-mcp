@@ -1,4 +1,6 @@
 import os
+import sys
+from collections.abc import Callable
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
@@ -9,22 +11,58 @@ from odoo_mcp.client import OdooClient
 _instance_label = os.environ.get("ODOO_INSTANCE_LABEL", "odoo")
 _odoo_url = os.environ.get("ODOO_URL", "")
 
-mcp = FastMCP(
-    _instance_label,
-    instructions=f"Odoo instance '{_instance_label}' at {_odoo_url}",
-)
+_INSTRUCTIONS = f"Odoo instance '{_instance_label}' at {_odoo_url}"
+
+# Every tool this module defines, so that build_server() can offer all of them
+# (stdio) or only the read-only ones (remote).
+_TOOLS: list[tuple[Callable, ToolAnnotations]] = []
+
+
+def _tool(annotations: ToolAnnotations):
+    def register(fn: Callable) -> Callable:
+        _TOOLS.append((fn, annotations))
+        return fn
+
+    return register
+
+
+def build_server(
+    *, cls: type[FastMCP] = FastMCP, allow_writes: bool = True, **kwargs: Any
+) -> FastMCP:
+    """Create a FastMCP server offering this module's tools.
+
+    With ``allow_writes=False`` only the tools annotated as read-only exist on
+    the server; the others can be neither listed nor called.
+    """
+    kwargs.setdefault("instructions", _INSTRUCTIONS)
+    server = cls(_instance_label, **kwargs)
+    for fn, annotations in _TOOLS:
+        if allow_writes or annotations.readOnlyHint:
+            server.add_tool(fn, annotations=annotations)
+    return server
+
 
 _client: OdooClient | None = None
 
 
-def _get_client() -> OdooClient:
+def _env_client() -> OdooClient:
+    """The single client of a local (stdio) server, configured from env vars."""
     global _client
     if _client is None:
         _client = OdooClient()
     return _client
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+# Returns the Odoo client the current tool call must use. The remote server
+# replaces it with a lookup based on who is signed in.
+_client_provider: Callable[[], OdooClient] = _env_client
+
+
+def _get_client() -> OdooClient:
+    return _client_provider()
+
+
+@_tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def search_records(
     model: str,
     domain: list | None = None,
@@ -55,7 +93,7 @@ async def search_records(
     )
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@_tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def read_record(
     model: str,
     ids: list[int],
@@ -72,7 +110,7 @@ async def read_record(
     return await client.read(model, ids, fields=fields)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@_tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def list_models(
     domain: list | None = None,
     limit: int = 80,
@@ -97,7 +135,7 @@ async def list_models(
     )
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@_tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def get_model_fields(
     model: str,
     attributes: list[str] | None = None,
@@ -116,7 +154,7 @@ async def get_model_fields(
     return await client.fields_get(model, attributes=attributes)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         destructiveHint=False, idempotentHint=False, openWorldHint=False
     )
@@ -138,7 +176,7 @@ async def create_record(
     return await client.create(model, values)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         destructiveHint=True, idempotentHint=True, openWorldHint=False
     )
@@ -162,7 +200,7 @@ async def update_records(
     return await client.write(model, ids, values)
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         destructiveHint=True, idempotentHint=False, openWorldHint=False
     )
@@ -184,7 +222,7 @@ async def delete_records(
     return await client.unlink(model, ids)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
+@_tool(annotations=ToolAnnotations(readOnlyHint=True, openWorldHint=False))
 async def get_model_doc(model: str, method: str | None = None) -> dict:
     """Get API documentation for an Odoo model.
 
@@ -208,7 +246,7 @@ async def get_model_doc(model: str, method: str | None = None) -> dict:
     return {name: info.get("signature", "") for name, info in methods.items()}
 
 
-@mcp.tool(
+@_tool(
     annotations=ToolAnnotations(
         destructiveHint=True, idempotentHint=False, openWorldHint=False
     )
@@ -233,5 +271,17 @@ async def call_method(
     return await client.execute(model, method, ids=ids, **(params or {}))
 
 
+# The stdio server, with every tool.
+mcp = build_server()
+
+
 def main():
-    mcp.run()
+    args = sys.argv[1:]
+    if args == ["--http"]:
+        from odoo_mcp.remote import run
+
+        run()
+    elif args:
+        sys.exit("usage: odoo-mcp [--http]")
+    else:
+        mcp.run()
