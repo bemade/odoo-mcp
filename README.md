@@ -123,6 +123,12 @@ namespaces the tools automatically (`mcp__odoo-prod__search_records`, etc.):
 }
 ```
 
+## Usage as a Claude connector (remote)
+
+`odoo-mcp --http` serves the read-only tools over Streamable HTTP, with sign-in
+through Keycloak and one Odoo API key per person, for claude.ai and Claude's
+desktop and mobile apps. See [deploy/README.md](deploy/README.md).
+
 ## Development
 
 ```bash

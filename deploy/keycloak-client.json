@@ -1,0 +1,37 @@
+{
+  "clientId": "claude-odoo",
+  "name": "Claude (Odoo connector)",
+  "description": "Lets Claude's apps sign people in to the Odoo MCP server",
+  "protocol": "openid-connect",
+  "enabled": true,
+  "publicClient": false,
+  "clientAuthenticatorType": "client-secret",
+  "standardFlowEnabled": true,
+  "implicitFlowEnabled": false,
+  "directAccessGrantsEnabled": false,
+  "serviceAccountsEnabled": false,
+  "consentRequired": false,
+  "fullScopeAllowed": false,
+  "redirectUris": ["https://claude.ai/api/mcp/auth_callback"],
+  "webOrigins": [],
+  "attributes": {
+    "pkce.code.challenge.method": "S256",
+    "access.token.lifespan": "300"
+  },
+  "defaultClientScopes": ["basic", "profile"],
+  "optionalClientScopes": ["offline_access"],
+  "protocolMappers": [
+    {
+      "name": "odoo-mcp audience",
+      "protocol": "openid-connect",
+      "protocolMapper": "oidc-audience-mapper",
+      "consentRequired": false,
+      "config": {
+        "included.custom.audience": "https://odoo-mcp.example.com/mcp",
+        "access.token.claim": "true",
+        "introspection.token.claim": "true",
+        "id.token.claim": "false"
+      }
+    }
+  ]
+}

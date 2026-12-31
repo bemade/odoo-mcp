@@ -6,6 +6,7 @@ JSON-RPC (session auth).
 ## Quick reference
 
 - Run server: `uv run odoo-mcp`
+- Run the remote server: `uv run odoo-mcp --http` (see `deploy/README.md`)
 - Run tests: `uv run pytest`
 - Add dependency: `uv add <package>`
 
@@ -14,7 +15,8 @@ JSON-RPC (session auth).
 ```
 src/odoo_mcp/
 ├── client.py   # OdooClient — dual-transport async Odoo client
-├── server.py   # FastMCP instance + tool definitions
+├── server.py   # Tool definitions + build_server(); stdio entry point
+├── remote.py   # --http mode: Keycloak token checks, one Odoo key per person
 └── __main__.py # python -m odoo_mcp entry point
 ```
 
@@ -45,7 +47,9 @@ The client auto-selects the transport based on which credentials are provided:
 
 1. Add a convenience method to `OdooClient` in `client.py` (optional — can use
    `execute()` directly).
-2. Add a `@mcp.tool()` function in `server.py` with type hints and a docstring.
+2. Add a `@_tool(...)` function in `server.py` with type hints and a docstring.
+   `readOnlyHint=True` also exposes it remotely, so set it only if the tool can
+   never change anything in Odoo.
 3. Add tests in `tests/`.
 
 ## Configuration
